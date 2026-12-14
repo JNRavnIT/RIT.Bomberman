@@ -114,11 +114,15 @@ window.AvatarKit = (() => {
       for (const [x, y] of moustache) P(x, y + u, 1, 1, C.beard);
     }
 
-    function eye(x, y) {                                   // 2×2 eye: pupil, highlight, iris
-      if (pose === 'cheer') { P(x - 1, y + 1, 1, 1, C.eye); P(x, y, 2, 1, C.eye); P(x + 2, y + 1, 1, 1, C.eye); return; }
+    // 2×2 narrowed eye: a heavy upper lid over iris + white. side: 'L' / 'R' (front view, iris on
+    // the inner side so they stare straight out) or 'S' (side view, iris toward the nose).
+    function eye(x, y, side) {
       if (blink) { P(x, y + 1, 2, 1, C.eye); return; }
-      P(x, y, 1, 1, C.eye); P(x + 1, y, 1, 1, C.white);
-      P(x, y + 1, 1, 1, t.eyeColor); P(x + 1, y + 1, 1, 1, C.eye);
+      P(x, y, 2, 1, C.eye);
+      const irisLeft = side !== 'L';
+      P(x, y + 1, 1, 1, irisLeft ? t.eyeColor : C.white);
+      P(x + 1, y + 1, 1, 1, irisLeft ? C.white : t.eyeColor);
+      if (pose === 'cheer') P(irisLeft ? x : x + 1, y + 1, 1, 1, C.eye);   // pupils pinned: battle cry
     }
 
     // ------------------------------------------------ front & back
@@ -139,20 +143,21 @@ window.AvatarKit = (() => {
 
       if (back) { drawHairBack(); return; }
 
-      // brows
-      if (t.brows === 'thick') { P(5, 5 + u, 4, 1, browC); P(11, 5 + u, 4, 1, browC); P(5, 6 + u, 1, 1, browC); P(14, 6 + u, 1, 1, browC); }
-      else { P(6, 5 + u, 3, 1, browC); P(11, 5 + u, 3, 1, browC); }
-      // eyes, nose, blush
-      eye(6, 7 + u); eye(12, 7 + u);
+      // brows: angled down toward the nose for a determined glare
+      if (t.brows === 'thick') { P(5, 5 + u, 3, 1, browC); P(6, 6 + u, 3, 1, browC); P(12, 5 + u, 3, 1, browC); P(11, 6 + u, 3, 1, browC); }
+      else { P(5, 5 + u, 2, 1, browC); P(7, 6 + u, 2, 1, browC); P(13, 5 + u, 2, 1, browC); P(11, 6 + u, 2, 1, browC); }
+      P(9, 6 + u, 2, 1, C.skinD);                                   // furrow between the brows
+      // eyes, nose, cheekbone shadows
+      eye(6, 7 + u, 'L'); eye(12, 7 + u, 'R');
       P(9, 9 + u, 1, 1, C.skinD); P(10, 9 + u, 1, 1, C.skinDD);
-      if (t.beard !== 'full' && t.beard !== 'short') { P(5, 10 + u, 1, 1, C.blush); P(14, 10 + u, 1, 1, C.blush); }
+      if (t.beard !== 'full' && t.beard !== 'short') { P(5, 10 + u, 1, 1, C.skinD); P(14, 10 + u, 1, 1, C.skinD); }
 
       drawBeard(19, hasMoustache ? [[7, 10], [8, 10], [9, 10], [10, 10], [11, 10], [12, 10]] : []);
 
-      // mouth
-      if (pose === 'cheer') { P(8, 11 + u, 4, 2, C.mouth); P(9, 12 + u, 2, 1, C.lip); P(8, 11 + u, 4, 1, C.teeth); }
-      else if (t.smile === 'teeth') { P(7, 11 + u, 1, 1, C.mouth); P(12, 11 + u, 1, 1, C.mouth); P(8, 11 + u, 4, 1, C.teeth); P(8, 12 + u, 4, 1, C.mouth); }
-      else { P(7, 11 + u, 1, 1, C.mouth); P(12, 11 + u, 1, 1, C.mouth); P(8, 12 + u, 4, 1, C.mouth); }
+      // mouth: battle cry, confident smirk ('teeth' trait) or a stern line
+      if (pose === 'cheer') { P(8, 11 + u, 4, 2, C.mouth); P(8, 11 + u, 4, 1, C.teeth); P(9, 12 + u, 2, 1, C.lip); }
+      else if (t.smile === 'teeth') { P(8, 12 + u, 3, 1, C.mouth); P(11, 11 + u, 1, 1, C.mouth); }
+      else { P(8, 12 + u, 4, 1, C.mouth); }
 
       // glasses
       if (t.glasses) {
@@ -213,10 +218,11 @@ window.AvatarKit = (() => {
     }
 
     function drawArmsFront() {
-      if (pose === 'cheer') {
+      if (pose === 'cheer') {                                     // victory: one fist punched skyward
         const lift = frame === 1 ? 1 : 0;
-        for (const x of [2, 17]) { P(x, 9 + u - lift, 1, 5, C.top); P(x, 7 + u - lift, 1, 2, C.skin); }
-        P(3, 13 + u, 2, 2, C.top); P(15, 13 + u, 2, 2, C.top);
+        P(18, 9 - lift, 1, 5, C.top); P(15, 13, 3, 2, C.top);
+        P(18, 6 - lift, 2, 3, C.skin); P(19, 7 - lift, 1, 1, C.skinD);   // clenched fist
+        P(4, 14, 1, 5, C.top); P(4, 19, 1, 1, C.skin);                   // other arm braced at the side
         return;
       }
       const swingL = walking && frame === 3 ? -1 : 0, swingR = walking && frame === 1 ? -1 : 0;
@@ -350,16 +356,16 @@ window.AvatarKit = (() => {
       P(9, 6 + u, 2, 4, C.skinD); P(10, 7 + u, 1, 2, C.skinDD);      // ear
       if (t.earrings) P(9, 10 + u, 1, 1, C.gold);
 
-      if (t.brows === 'thick') { P(3, 5 + u, 4, 1, browC); P(6, 6 + u, 1, 1, browC); }
-      else P(3, 5 + u, 3, 1, browC);
-      eye(4, 7 + u);
-      if (t.beard !== 'full' && t.beard !== 'short') P(6, 10 + u, 1, 1, C.blush);
+      if (t.brows === 'thick') { P(3, 6 + u, 2, 1, browC); P(4, 5 + u, 3, 1, browC); }
+      else { P(3, 6 + u, 1, 1, browC); P(4, 5 + u, 2, 1, browC); }
+      eye(4, 7 + u, 'S');
+      if (t.beard !== 'full' && t.beard !== 'short') P(6, 10 + u, 1, 1, C.skinD);
 
       drawBeard(10, hasMoustache ? [[3, 10], [4, 10], [5, 10]] : []);
 
       if (pose === 'cheer') { P(3, 11 + u, 2, 2, C.mouth); P(3, 11 + u, 2, 1, C.teeth); }
-      else if (t.smile === 'teeth') { P(3, 11 + u, 2, 1, C.teeth); P(5, 11 + u, 1, 1, C.mouth); P(3, 12 + u, 2, 1, C.mouth); }
-      else { P(3, 12 + u, 2, 1, C.mouth); P(5, 11 + u, 1, 1, C.mouth); }
+      else if (t.smile === 'teeth') { P(4, 12 + u, 1, 1, C.skinDD); P(5, 11 + u, 1, 1, C.skinDD); }
+      else { P(4, 12 + u, 2, 1, C.skinDD); }
 
       if (t.glasses) {
         const gc = t.glassesColor, round = t.glassesShape === 'round';
@@ -437,5 +443,5 @@ window.AvatarKit = (() => {
     };
   }
 
-  return { build, W: CW, H: CH };
+  return { build, W: CW, H: CH, DEFAULTS, color: { hex, rgb, shade, mix } };
 })();

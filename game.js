@@ -52,8 +52,28 @@
   // Characters are pixel-art sprites generated from traits by avatars.js (AvatarKit).
   const AK = (typeof window !== 'undefined' && window.AvatarKit) || null;
   const COLLEAGUES = (typeof window !== 'undefined' && window.COLLEAGUES) || [];
-  const avatars = COLLEAGUES.map(c => ({ name: c.name, sprite: AK && typeof document !== 'undefined' && document.createElement('canvas').getContext ? safeBuild(c) : null }));
-  function safeBuild(c) { try { return AK.build(c); } catch (e) { console.warn('Avatar failed for', c.name, e); return null; } }
+  // Select-screen portraits: bigger, more detailed waist-up versions of the same characters
+  // (portraits.js / PortraitKit), with a standard pose and a pose for when they are selected.
+  const PK = (typeof window !== 'undefined' && window.PortraitKit) || null;
+  const canDraw = typeof document !== 'undefined' && !!document.createElement('canvas').getContext;
+  const avatars = COLLEAGUES.map(c => ({
+    name: c.name,
+    sprite: AK && canDraw ? safeBuild(() => AK.build(c), c) : null,
+    portrait: PK && canDraw ? safeBuild(() => PK.build(c), c) : null,
+  }));
+  function safeBuild(fn, c) { try { return fn(); } catch (e) { console.warn('Avatar failed for', c.name, e); return null; } }
+  // Draw a portrait frame (whole, or only the face square for grid icons) into a canvas.
+  function paintPortrait(canvas, portrait, frame, faceOnly) {
+    const img = frame || portrait.idle, g = canvas.getContext('2d');
+    if (faceOnly) {
+      const [fx, fy, fs] = portrait.face;
+      canvas.width = canvas.height = fs;
+      g.clearRect(0, 0, fs, fs); g.drawImage(img, fx, fy, fs, fs, 0, 0, fs, fs);
+    } else {
+      canvas.width = img.width; canvas.height = img.height;
+      g.clearRect(0, 0, img.width, img.height); g.drawImage(img, 0, 0);
+    }
+  }
   const SPR_W = AK ? AK.W : 18, SPR_H = AK ? AK.H : 24;
   const spriteOf = slot => { const a = avatars[cfg.faces[slot]]; return a && a.sprite ? a.sprite : null; };
   const nameOfSlot = slot => (avatars[cfg.faces[slot]] || PAL[slot]).name;
@@ -82,8 +102,15 @@
     for (const a of uiAnims) {
       if (!a.canvas.isConnected) continue;
       if (a.kind === 'shuffle') {
-        const pool = avatars.filter(v => v.sprite);
-        if (pool.length) paintSprite(a.canvas, pool[(uiFrame + (a.seed || 0)) % pool.length].sprite);
+        const pool = avatars.filter(v => a.portraits ? v.portrait : v.sprite);
+        const v = pool[(uiFrame + (a.seed || 0)) % pool.length];
+        if (v) a.portraits ? paintPortrait(a.canvas, v.portrait) : paintSprite(a.canvas, v.sprite);
+        continue;
+      }
+      if (a.kind === 'pidle' || a.kind === 'pwin') {             // portraits: blink now and then / victory loop
+        const p = avatars[a.avatar].portrait;
+        const f = a.kind === 'pwin' ? p.win[(uiFrame >> 1) % 2] : (uiFrame + a.avatar * 3) % 22 === 0 ? p.blink : p.idle;
+        paintPortrait(a.canvas, p, f);
         continue;
       }
       const spr = a.avatar != null ? (avatars[a.avatar] || {}).sprite : spriteOf(a.slot);
@@ -825,9 +852,12 @@
       tile.title = t === 0 ? 'Random' : avatars[t - 1].name;
       if (t === 0) tile.innerHTML = '<div class="q">?</div>';
       else {
-        const cvs = document.createElement('canvas');
-        paintSprite(cvs, avatars[t - 1].sprite);
-        uiAnims.push({ canvas: cvs, avatar: t - 1, kind: 'walk', active: () => !!sel && sel.humans.some(s => sel.cursor[s] === t && sel.locked[s] == null) });
+        const a = avatars[t - 1], cvs = document.createElement('canvas');
+        if (a.portrait) { cvs.className = 'pface'; paintPortrait(cvs, a.portrait, null, true); }   // face icon
+        else {
+          paintSprite(cvs, a.sprite);
+          uiAnims.push({ canvas: cvs, avatar: t - 1, kind: 'walk', active: () => !!sel && sel.humans.some(s => sel.cursor[s] === t && sel.locked[s] == null) });
+        }
         tile.append(cvs);
       }
       const tags = document.createElement('div');
@@ -871,17 +901,31 @@
         const stage = P.el.querySelector('.stage');
         stage.innerHTML = '';
         P.anim = null;
+        stage.classList.remove('photo');
         if (t < 0) stage.innerHTML = '<div class="q">–</div>';
         else {
           const cvs = document.createElement('canvas');
           cvs.className = 'port enter' + (t === 0 ? ' silhouette' : '');
-          paintSprite(cvs, t > 0 ? avatars[t - 1].sprite : (avatars.find(a => a.sprite) || {}).sprite);
-          P.anim = t > 0 ? { canvas: cvs, avatar: t - 1, kind: 'walk' } : { canvas: cvs, kind: 'shuffle', seed: s * 5 };
-          uiAnims.push(P.anim);
+          const a = t > 0 ? avatars[t - 1] : null;
+          const usePhoto = a ? !!a.portrait : avatars.some(v => v.portrait);
+          stage.classList.toggle('photo', usePhoto);
+          if (a && a.portrait) { paintPortrait(cvs, a.portrait); P.anim = { canvas: cvs, avatar: t - 1, kind: 'pidle' }; }
+          else if (a) { paintSprite(cvs, a.sprite); P.anim = { canvas: cvs, avatar: t - 1, kind: 'walk' }; }
+          else {                                                          // Random: shuffling silhouettes
+            const first = avatars.find(v => usePhoto ? v.portrait : v.sprite);
+            if (first) usePhoto ? paintPortrait(cvs, first.portrait) : paintSprite(cvs, first.sprite);
+            P.anim = { canvas: cvs, kind: 'shuffle', seed: s * 5, portraits: usePhoto };
+          }
+          if (P.anim) uiAnims.push(P.anim);
           stage.append(cvs);
         }
       }
-      if (P.anim && t > 0) P.anim.kind = locked ? 'cheer' : 'walk';
+      if (P.anim && t > 0) {
+        const portrait = !!avatars[t - 1].portrait;
+        const kind = portrait ? (locked ? 'pwin' : 'pidle') : (locked ? 'cheer' : 'walk');
+        if (P.anim.kind !== kind && portrait) paintPortrait(P.anim.canvas, avatars[t - 1].portrait, locked ? avatars[t - 1].portrait.win[0] : null);
+        P.anim.kind = kind;
+      }
       P.el.classList.toggle('locked', locked);
       P.el.classList.toggle('taken', taken);
       P.el.querySelector('.fname').textContent = t > 0 ? avatars[t - 1].name : t === 0 ? 'Random' : 'Empty';

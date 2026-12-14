@@ -80,8 +80,12 @@ canvas.face { width: 33px; height: 42px; image-rendering: pixelated; flex: none;
 #selHint.go { color: var(--acc); font-weight: 900; font-size: 22px; letter-spacing: .04em; }
 
 .fighter { position: relative; overflow: hidden; border: 3px solid var(--c); border-radius: 12px; min-width: 0;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 55%, #0b1117), #0b1117 72%);
-  box-shadow: 0 10px 30px #0009, inset 0 0 40px #0006; }
+  background: radial-gradient(ellipse 70% 55% at 50% 100%, color-mix(in srgb, var(--c) 50%, transparent), transparent 70%),
+              linear-gradient(180deg, #05080b, color-mix(in srgb, var(--c) 22%, #070a0e) 60%, #05080b);
+  box-shadow: 0 10px 30px #0009, inset 0 0 60px #000c; }
+/* hard spotlight from above + dark vignette over the portrait */
+.fighter.big::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background: radial-gradient(ellipse 60% 70% at 50% 20%, transparent 40%, #000a 100%); }
 .fighter.side-l { animation: inL .6s cubic-bezier(.2,.9,.3,1.12) both; }
 .fighter.side-r { animation: inR .6s cubic-bezier(.2,.9,.3,1.12) both; }
 .fighter .bg { position: absolute; inset: 0; opacity: .5;
@@ -94,7 +98,9 @@ canvas.face { width: 33px; height: 42px; image-rendering: pixelated; flex: none;
 .fighter .stage::after { content: ""; position: absolute; bottom: -4%; left: 50%; width: 60%; height: 9%; transform: translateX(-50%);
   border-radius: 50%; background: radial-gradient(#0009, transparent 70%); }
 .fighter canvas.port { position: relative; z-index: 1; height: 100%; aspect-ratio: 22 / 28; image-rendering: pixelated;
-  filter: drop-shadow(5px 5px 0 #0006); }
+  /* team-coloured rim light, heavier contrast, hard drop shadow */
+  filter: contrast(1.12) saturate(.88) drop-shadow(3px 0 0 color-mix(in srgb, var(--c) 75%, transparent))
+          drop-shadow(-1px -1px 0 #ffffff30) drop-shadow(6px 8px 0 #000a); }
 .fighter canvas.port.silhouette { filter: brightness(0) drop-shadow(0 0 6px var(--c)); opacity: .85; }
 .fighter.side-l canvas.port.enter { animation: portL .28s cubic-bezier(.2,.9,.3,1.2) both; }
 .fighter.side-r canvas.port.enter { animation: portR .28s cubic-bezier(.2,.9,.3,1.2) both; }
@@ -115,6 +121,16 @@ canvas.face { width: 33px; height: 42px; image-rendering: pixelated; flex: none;
 
 .fighter.big { height: clamp(250px, 52vh, 520px); }
 .fighter.big .stage { left: 0; right: 0; top: 9%; bottom: 20%; }
+/* detailed portraits: a waist-up bust standing on the bottom edge, breathing slowly */
+.fighter.big .stage.photo { top: 4%; bottom: 0; }
+.fighter .stage.photo::after { display: none; }
+.fighter .stage.photo canvas.port { aspect-ratio: 52 / 60; height: 100%; width: 100%; object-fit: contain; object-position: 50% 100%;
+  transform-origin: 50% 100%; }
+.fighter.big:has(.stage.photo) .stamp { top: 68%; }
+.fighter .stage.photo canvas.port:not(.silhouette) { animation: breathe 3.2s .3s ease-in-out infinite; }
+.fighter.side-l .stage.photo canvas.port.enter:not(.silhouette) { animation: portL .28s cubic-bezier(.2,.9,.3,1.2) both, breathe 3.2s .3s ease-in-out infinite; }
+.fighter.side-r .stage.photo canvas.port.enter:not(.silhouette) { animation: portR .28s cubic-bezier(.2,.9,.3,1.2) both, breathe 3.2s .3s ease-in-out infinite; }
+.fighter.locked .stage.photo canvas.port { animation: punch .4s cubic-bezier(.2,.9,.3,1.4) both, breathe 3.2s .4s ease-in-out infinite; }
 .fighter.small { height: clamp(70px, 12vh, 110px); animation-delay: .12s; }
 .fighter.small .stage { top: 8%; bottom: 8%; width: 30%; }
 .fighter.small.side-l .stage { left: 4%; }
@@ -135,6 +151,8 @@ canvas.face { width: 33px; height: 42px; image-rendering: pixelated; flex: none;
   display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .08s, box-shadow .08s; }
 .tile canvas, .tile .q { width: clamp(44px, 5vw, 70px); aspect-ratio: 22 / 28; height: auto; image-rendering: pixelated; }
 .tile .q { font-size: clamp(26px, 3vw, 42px); }
+.tile canvas.pface { aspect-ratio: 1; width: clamp(48px, 5.4vw, 76px); border-radius: 4px; }
+#selGrid:has(canvas.pface) .tile .q { aspect-ratio: 1; width: clamp(48px, 5.4vw, 76px); }
 .tile.hover { border-color: var(--c); box-shadow: 0 0 0 2px var(--c), 0 0 18px var(--c); background: #263646; transform: scale(1.08); z-index: 1; }
 .tile.taken { border-color: var(--t); background: #10171e; }
 .tile.taken canvas { opacity: .4; filter: grayscale(.7); }
@@ -157,3 +175,5 @@ canvas.face { width: 33px; height: 42px; image-rendering: pixelated; flex: none;
 @keyframes stamp { from { transform: translateX(-50%) rotate(-10deg) scale(2.4); opacity: 0; } to { transform: translateX(-50%) rotate(-10deg) scale(1); opacity: 1; } }
 @keyframes flash { from { opacity: .7; } to { opacity: 0; } }
 @keyframes lines { to { background-position: 88px 0; } }
+@keyframes breathe { 50% { transform: translateY(-1%) scale(1.012); } }
+@keyframes punch { from { transform: scale(1.18); filter: brightness(2); } to { transform: none; } }
