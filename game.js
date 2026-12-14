@@ -71,7 +71,8 @@
     }
   }
   // Small animated canvases outside the arena: select-screen previews walk, picks and the winner cheer.
-  // Entry: { canvas, slot | avatar, kind: 'walk' | 'cheer', active?: () => bool (static first frame when false) }
+  // Entry: { canvas, slot | avatar, kind: 'walk' | 'cheer' | 'shuffle', active?: () => bool (static first frame when false) }
+  // 'shuffle' flicks through every character (shown as a silhouette for Random picks).
   let uiAnims = [], uiAnimT = 0, uiFrame = 0;
   function tickUiAnims(dt) {
     uiAnimT -= dt;
@@ -80,6 +81,11 @@
     uiAnims = uiAnims.filter(a => a.canvas.isConnected || a.canvas.id);
     for (const a of uiAnims) {
       if (!a.canvas.isConnected) continue;
+      if (a.kind === 'shuffle') {
+        const pool = avatars.filter(v => v.sprite);
+        if (pool.length) paintSprite(a.canvas, pool[(uiFrame + (a.seed || 0)) % pool.length].sprite);
+        continue;
+      }
       const spr = a.avatar != null ? (avatars[a.avatar] || {}).sprite : spriteOf(a.slot);
       if (!spr) continue;
       const on = !a.active || a.active();
@@ -662,7 +668,7 @@
     b.onclick = () => { ensureAudio(); b.blur(); fn(); };
     return b;
   }
-  function backToMenu() { phase = 'menu'; sel = null; paused = false; showOverlay('menu'); renderSlots(); }
+  function backToMenu() { phase = 'menu'; closeSelect(); paused = false; showOverlay('menu'); renderSlots(); }
   function togglePause(force) {
     if (phase === 'menu' || phase === 'result') return;
     paused = force === true ? true : !paused;
@@ -713,19 +719,46 @@
   // Tile 0 is "Random", tile i+1 is avatars[i]. Humans move a cursor with their own keys and lock
   // with their bomb key; moving again un-locks. Bots always take Random. A locked character is
   // unavailable to everyone else, and Random resolves to unused characters when the match starts.
-  const SEL_COLS = 10;
+  const SEL_COLS = 5;
   let sel = null;
   const humanSlots = () => cfg.slots.map((k, i) => (k === 'p1' || k === 'p2' ? i : -1)).filter(i => i >= 0);
 
   function openSelect() {
     const humans = humanSlots();
     if (!avatars.some(a => a.sprite) || !humans.length) { sel = { humans: [], locked: {} }; confirmSelect(); return; }
-    sel = { humans, cursor: {}, locked: {}, countdown: 0, tiles: [] };
+    sel = { humans, cursor: {}, locked: {}, countdown: 0, tiles: [], panels: {} };
     humans.forEach((s, n) => { sel.cursor[s] = Math.min(n + 1, avatars.length); });
     phase = 'select';
+    showOverlay('select');   // shown first so the slide-in animations start when the panels are added
     buildSelectGrid();
+    buildSelectPanels();
     renderSelect();
-    showOverlay('select');
+  }
+
+  // Stop the select screen's animated canvases once it is left.
+  function closeSelect() {
+    sel = null;
+    const box = $('select');
+    uiAnims = uiAnims.filter(a => !(box.contains && box.contains(a.canvas)));
+  }
+
+  // Fighter panels: humans get the two big panels (left, then right), bots and empty slots
+  // the small ones underneath. Each panel slides in from its own side.
+  function buildSelectPanels() {
+    const rank = s => ({ p1: 0, p2: 0, bot: 1, off: 2 })[cfg.slots[s]];
+    const order = [0, 1, 2, 3].sort((a, b) => rank(a) - rank(b) || a - b);
+    $('selLeft').innerHTML = ''; $('selRight').innerHTML = '';
+    order.forEach((s, pos) => {
+      const k = cfg.slots[s], left = pos % 2 === 0, big = pos < 2;
+      const el = document.createElement('div');
+      el.className = `fighter ${big ? 'big' : 'small'} ${left ? 'side-l' : 'side-r'}${k === 'off' ? ' off' : ''}`;
+      el.style.setProperty('--c', PAL[s].body);
+      const label = { p1: 'P1', p2: 'P2', bot: 'CPU', off: '' }[k];
+      el.innerHTML = `<div class="bg"></div><div class="label">${label}</div><div class="stage"></div>` +
+        `<div class="info"><div class="fname"></div><div class="fst"></div></div><div class="stamp">Ready!</div>`;
+      (left ? $('selLeft') : $('selRight')).append(el);
+      sel.panels[s] = { el, shown: null, anim: null };
+    });
   }
 
   const tileOwner = (tile, except) => tile === 0 ? -1 : sel.humans.find(s => s !== except && sel.locked[s] === tile) ?? -1;
@@ -763,7 +796,8 @@
     if (!sel || !sel.countdown) return;
     sel.countdown -= dt;
     if (sel.countdown <= 0) { sel.countdown = 0; confirmSelect(); return; }
-    $('selHint').textContent = `All set — starting in ${Math.ceil(sel.countdown)}… (move to change your pick)`;
+    $('selHint').textContent = `Fight in ${Math.ceil(sel.countdown)}…  (move to change your pick)`;
+    $('selHint').classList.add('go');
   }
 
   function confirmSelect() {
@@ -777,7 +811,7 @@
       const pick = pool[(Math.random() * pool.length) | 0];
       cfg.faces[s] = pick; used.add(pick);
     }
-    sel = null;
+    closeSelect();
     startMatch();
   }
 
@@ -788,14 +822,13 @@
     for (let t = 0; t <= avatars.length; t++) {
       const tile = document.createElement('div');
       tile.className = 'tile';
-      if (t === 0) tile.innerHTML = '<div class="q">?</div><span class="nm">Random</span>';
+      tile.title = t === 0 ? 'Random' : avatars[t - 1].name;
+      if (t === 0) tile.innerHTML = '<div class="q">?</div>';
       else {
         const cvs = document.createElement('canvas');
         paintSprite(cvs, avatars[t - 1].sprite);
         uiAnims.push({ canvas: cvs, avatar: t - 1, kind: 'walk', active: () => !!sel && sel.humans.some(s => sel.cursor[s] === t && sel.locked[s] == null) });
-        const nm = document.createElement('span');
-        nm.className = 'nm'; nm.textContent = avatars[t - 1].name;
-        tile.append(cvs, nm);
+        tile.append(cvs);
       }
       const tags = document.createElement('div');
       tags.className = 'tags';
@@ -826,35 +859,39 @@
       tile.querySelector('.tags').innerHTML = here.map(s =>
         `<span class="tag" style="--c:${PAL[s].body}">${cfg.slots[s] === 'p1' ? 'P1' : 'P2'}${sel.locked[s] === t ? ' ✓' : ''}</span>`).join('');
     });
-    // player cards
-    const cards = $('selSlots');
-    cards.innerHTML = '';
-    cfg.slots.forEach((k, s) => {
-      const card = document.createElement('div');
-      card.className = 'pcard' + (k === 'off' ? ' off' : '');
-      card.style.setProperty('--c', PAL[s].body);
+    // fighter panels: the portrait is only replaced (and swipes in) when the shown character changes
+    for (const s of Object.keys(sel.panels).map(Number)) {
+      const P = sel.panels[s], k = cfg.slots[s];
       const human = k === 'p1' || k === 'p2';
-      const t = human ? (sel.locked[s] ?? sel.cursor[s]) : 0;
       const locked = human && sel.locked[s] != null;
-      if (k === 'off') card.innerHTML = '<div class="q">–</div><span class="who">Empty</span><span class="st">&nbsp;</span>';
-      else {
-        if (t > 0) {
+      const t = human ? (sel.locked[s] ?? sel.cursor[s]) : k === 'bot' ? 0 : -1;   // -1: empty slot
+      const taken = human && !locked && t > 0 && tileOwner(t, s) >= 0;
+      if (P.shown !== t) {
+        P.shown = t;
+        const stage = P.el.querySelector('.stage');
+        stage.innerHTML = '';
+        P.anim = null;
+        if (t < 0) stage.innerHTML = '<div class="q">–</div>';
+        else {
           const cvs = document.createElement('canvas');
-          paintSprite(cvs, avatars[t - 1].sprite);
-          uiAnims.push({ canvas: cvs, avatar: t - 1, kind: locked ? 'cheer' : 'walk' });
-          card.append(cvs);
-        } else card.insertAdjacentHTML('beforeend', '<div class="q">?</div>');
-        const who = human ? (k === 'p1' ? 'Player 1' : 'Player 2') : 'Bot';
-        const name = t > 0 ? avatars[t - 1].name : 'Random';
-        card.insertAdjacentHTML('beforeend',
-          `<span class="who">${esc(name)}</span><span class="st">${who} · ${!human ? 'random pick' : locked ? 'Ready!' : 'choosing…'}</span>`);
-        if (locked || !human) card.classList.add('ready');
+          cvs.className = 'port enter' + (t === 0 ? ' silhouette' : '');
+          paintSprite(cvs, t > 0 ? avatars[t - 1].sprite : (avatars.find(a => a.sprite) || {}).sprite);
+          P.anim = t > 0 ? { canvas: cvs, avatar: t - 1, kind: 'walk' } : { canvas: cvs, kind: 'shuffle', seed: s * 5 };
+          uiAnims.push(P.anim);
+          stage.append(cvs);
+        }
       }
-      cards.append(card);
-    });
+      if (P.anim && t > 0) P.anim.kind = locked ? 'cheer' : 'walk';
+      P.el.classList.toggle('locked', locked);
+      P.el.classList.toggle('taken', taken);
+      P.el.querySelector('.fname').textContent = t > 0 ? avatars[t - 1].name : t === 0 ? 'Random' : 'Empty';
+      P.el.querySelector('.fst').textContent =
+        !human ? (k === 'bot' ? 'CPU · random pick' : 'No fighter') : locked ? 'Ready!' : taken ? 'Already taken' : 'Choosing…';
+    }
     if (!sel.countdown) {
       const hints = sel.humans.map(s => cfg.slots[s] === 'p1' ? 'P1: WASD + Space' : 'P2: Arrows + Enter');
       $('selHint').textContent = `${hints.join('   ·   ')}   ·   Esc: back`;
+      $('selHint').classList.remove('go');
     }
   }
   $('selBack').onclick = backToMenu;
