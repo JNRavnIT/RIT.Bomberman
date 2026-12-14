@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blast Grid</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <div id="cards"></div>
+    <div id="clock">2:00</div>
+  </div>
+  <div id="wrap">
+    <canvas id="c"></canvas>
+
+    <div id="menu" class="overlay">
+      <div class="panel">
+        <h1>BLAST<span>GRID</span></h1>
+        <p class="tag">Last bot standing wins the round.</p>
+        <div id="slots"></div>
+        <div class="row">
+          <label>Rounds to win
+            <select id="wins"><option>1</option><option>2</option><option selected>3</option><option>5</option></select>
+          </label>
+          <label>Bot skill
+            <select id="level"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select>
+          </label>
+        </div>
+        <p id="menuMsg" class="msg"></p>
+        <button id="start" class="primary">Start match</button>
+        <div class="help">
+          <div><b>Player 1</b> WASD move · Space bomb</div>
+          <div><b>Player 2</b> Arrows move · Enter bomb</div>
+          <div><b>Esc</b> pause · <b>M</b> mute</div>
+        </div>
+        <div class="legend">
+          <span><i style="background:#2f6fe0">B+</i>Extra bomb</span>
+          <span><i style="background:#e0502a">F+</i>Longer blast</span>
+          <span><i style="background:#18a874">S+</i>Speed</span>
+          <span><i style="background:#8b52ff">K</i>Kick bombs</span>
+          <span><i style="background:#f0a01a">MAX</i>Max blast</span>
+          <span><i style="background:#444b55">?!</i>Glitch (random curse)</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="result" class="overlay hidden">
+      <div class="panel">
+        <h2 id="resTitle"></h2>
+        <div id="resScores"></div>
+        <p id="resHint" class="msg"></p>
+        <div id="resButtons" class="row"></div>
+      </div>
+    </div>
+
+    <div id="pause" class="overlay hidden">
+      <div class="panel">
+        <h2>Paused</h2>
+        <div class="row">
+          <button id="resume" class="primary">Resume</button>
+          <button id="quit">Quit to menu</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
