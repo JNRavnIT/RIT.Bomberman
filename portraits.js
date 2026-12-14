@@ -12,15 +12,20 @@
 //   winPose  pose once the character is selected: 'fist' | 'both'
 // build() returns { idle, blink, win: [2 frames], face: [x, y, size] } (face: square for grid icons).
 window.PortraitKit = (() => {
-  const W = 52, H = 60, CX = 26, CY = 22, RY = 13;
+  const W = 52, H = 60, CX = 26, CY = 22;
   const OUTLINE = '#120f16';
   const AK = window.AvatarKit;
   const { shade, mix } = AK.color;
   const DEFAULTS = Object.assign({}, AK.DEFAULTS, { stance: 'crossed', winPose: 'fist' });
-  const FACES = {                                    // half width, superellipse power, chin taper
-    oval: { rx: 10.5, n: 2, k: 0.3 },
-    round: { rx: 11.5, n: 2.1, k: 0.14 },
-    square: { rx: 11, n: 2.8, k: 0.2 },
+  const FACES = {                                    // half width, half height, superellipse power, chin taper
+    oval: { rx: 10.5, ry: 13, n: 2, k: 0.3 },
+    long: { rx: 10, ry: 14, n: 2.1, k: 0.36 },
+    round: { rx: 11.5, ry: 13, n: 2.1, k: 0.14 },
+    full: { rx: 12.2, ry: 12.8, n: 2.4, k: 0.06 },
+    square: { rx: 11, ry: 13, n: 2.8, k: 0.2 },
+  };
+  const BUILDS = {                                   // shoulder half-width, neck half-width
+    slim: { sw: 15.5, nw: 4.5 }, average: { sw: 17, nw: 5 }, broad: { sw: 19, nw: 6 },
   };
   const FACE_CROP = [11, 4, 30];
 
@@ -84,9 +89,13 @@ window.PortraitKit = (() => {
       eye: '#1d1418', white: '#f2eee8', iris: t.eyeColor, irisD: shade(t.eyeColor, -0.35),
       mouth: '#5e2424', lip: mix(t.skin, '#a8524e', 0.22), teeth: '#f6f1e8', tongue: '#b64a4c', gold: '#f2c14e',
     };
-    const F = FACES[t.face] || FACES.oval;
+    const F0 = FACES[t.face] || FACES.oval;
+    const F = Object.assign({}, F0, { rx: F0.rx + (t.faceWidth || 0) * 0.8 });
+    const RY = (F0.ry || 13) + (t.faceLength || 0) * 0.8;
+    const B = BUILDS[t.build] || BUILDS.average;
+    const age = t.age || 'mid';
     const bald = t.hairStyle === 'bald', longHair = t.hairStyle === 'long';
-    const browC = bald ? shade(t.beardColor || t.skin, -0.55) : C.hairD;
+    const browC = t.browColor || (bald ? shade(t.beardColor || t.skin, -0.55) : C.hairD);
     const shortSleeves = t.topStyle === 'polo';
     const head = (x, y) => {
       const dy = (y + 0.5 - CY) / RY, rx = F.rx * (dy > 0 ? 1 - F.k * dy * dy : 1);
@@ -103,12 +112,16 @@ window.PortraitKit = (() => {
     // ------------------------------------------------ torso + clothes
     const torso = (x, y) => {
       if (y < 38) return false;
-      const dx = Math.abs(x + 0.5 - CX), hw = 17 + Math.max(0, y - 46) * 0.2;
+      const dx = Math.abs(x + 0.5 - CX), hw = B.sw + Math.max(0, y - 46) * 0.2;
       if (dx > hw) return false;
-      if (y < 45 && dx > 11) { const ex = (dx - 11) / (hw - 11), ey = (45 - (y + 0.5)) / 7; return ex * ex + ey * ey <= 1; }
+      const inner = B.sw - 6;
+      if (y < 45 && dx > inner) { const ex = (dx - inner) / (hw - inner), ey = (45 - (y + 0.5)) / 7; return ex * ex + ey * ey <= 1; }
       return true;
     };
-    const stripes = t.stripes ? (x, y, col) => (x % 3 === 0 ? shade(col, -0.18) : null) : null;
+    // fabric patterns: vertical stripes or a small check
+    const stripes = t.stripes ? (x, y, col) => (x % 3 === 0 ? shade(col, -0.18) : null)
+      : t.pattern === 'check' ? (x, y, col) => (x % 4 === 0 || y % 4 === 0 ? shade(col, (x % 4 === 0 && y % 4 === 0) ? -0.26 : -0.13) : null)
+      : null;
     const folds = [[15, 47], [16, 48], [16, 49], [36, 47], [35, 48], [35, 49], [20, 57], [21, 58], [32, 56], [31, 57]];
     fill(torso, C.top, { tex: (x, y, col) => {
       if (col !== C.top) return null;
@@ -118,27 +131,33 @@ window.PortraitKit = (() => {
     } });
 
     // neck
-    fill(rect(21, 29, 30, 41), C.skin);
-    for (let x = 21; x <= 30; x++) { set(x, chinY + 1, C.skinDD); set(x, chinY + 2, C.skinD); }
+    const n0 = Math.round(CX - B.nw), n1 = Math.round(CX + B.nw - 1);
+    fill(rect(n0, 29, n1, 41), C.skin);
+    for (let x = n0; x <= n1; x++) { set(x, chinY + 1, C.skinDD); set(x, chinY + 2, C.skinD); }
+    if (age === 'senior') { set(n0 + 2, chinY + 4, C.skinD); set(n1 - 2, chinY + 4, C.skinD); }
 
     switch (t.topStyle) {
       case 'polo':
       case 'shirt': {
         const polo = t.topStyle === 'polo';
-        fill(poly([[21, 37], [31, 37], [26, polo ? 42 : 43]]), C.skinD, { flat: true });       // open neck
+        const open = t.openCollar ? 3 : 0;                                                  // wide-open collar
+        fill(poly([[21 - open / 2, 37], [31 + open / 2, 37], [26, (polo ? 42 : 43) + open]]), C.skinD, { flat: true });  // open neck
+        if (t.undershirt) fill(and(poly([[21, 37], [31, 37], [26, 44 + open]]), rect(0, 40, W, H)), t.undershirt, { flat: true });
         if (!polo) for (let y = 43; y < H; y++) set(26, y, shade(C.top, -0.22));              // placket
         else for (let y = 41; y < 49; y++) set(26, y, shade(C.top, -0.22));
         for (const by of polo ? [43, 46] : [46, 51, 56]) set(25, by, shade(C.top, 0.45));
-        const collarL = polo ? [[19.5, 37], [26, 41.5], [20, 41.5]] : [[20.5, 36], [26, 42.5], [18.5, 43]];
+        const collarL = polo ? [[19.5, 37], [26, 41.5], [20, 41.5]]
+          : open ? [[20, 36], [24, 45], [17.5, 44]] : [[20.5, 36], [26, 42.5], [18.5, 43]];
         fill(poly(collarL), C.topL, { outline: true, tex: stripes });
         fill(poly(mpts(collarL)), C.topL, { outline: true, tex: stripes });
         if (polo) P(31, 46, 2, 2, shade(C.top, 0.4));                                         // logo
         break;
       }
       case 'sweater': {
-        if (t.collar) {
-          fill(poly([[21, 36], [26, 41], [21, 41]]), t.collar, { outline: true });
-          fill(poly(mpts([[21, 36], [26, 41], [21, 41]])), t.collar, { outline: true });
+        if (t.collar) {                                       // shirt collar over the sweater neck
+          const dots = t.collarPattern ? (x, y, col) => ((x + y * 2) % 3 === 0 ? shade(t.collar, 0.5) : null) : null;
+          fill(poly([[20, 35.5], [26, 41], [19, 42]]), t.collar, { outline: true, tex: dots });
+          fill(poly(mpts([[20, 35.5], [26, 41], [19, 42]])), t.collar, { outline: true, tex: dots });
         }
         const band = and(ell(CX, 38, 7.5, 4), not(ell(CX, 37.2, 5.2, 2.8)), rect(0, 37, W, 42));
         fill(band, shade(C.top, 0.1), { tex: (x, y, col) => (x % 2 ? shade(col, -0.15) : null) });
@@ -148,31 +167,47 @@ window.PortraitKit = (() => {
         const shirt = t.shirt || '#f4f5f7';
         fill(poly([[20.5, 37], [31.5, 37], [26, 53]]), shirt);
         fill(poly([[22.5, 37], [29.5, 37], [26, 40.5]]), C.skinD, { flat: true });
+        if (t.openCollar) {                                   // open shirt collar spread over the lapels
+          fill(poly([[20, 36], [23.5, 44], [18, 42]]), shirt, { outline: true });
+          fill(poly(mpts([[20, 36], [23.5, 44], [18, 42]])), shirt, { outline: true });
+        }
         const lapel = [[19.5, 37], [25.5, 52], [23, 52], [16, 41]];
-        fill(poly(lapel), C.topL, { outline: true });
-        fill(poly(mpts(lapel)), C.topL, { outline: true });
+        fill(poly(lapel), C.topL, { outline: true, tex: stripes });
+        fill(poly(mpts(lapel)), C.topL, { outline: true, tex: stripes });
         set(26, 55, shade(C.top, -0.5)); set(26, 56, shade(C.top, 0.3));
         break;
       }
+      case 'vneck':
+        fill(poly([[20, 36], [32, 36], [26, 47]]), C.skin);
+        break;
       case 'top':
       default:
         fill(and(ell(CX, 37, 6.5, 5), rect(0, 36, W, 44)), C.skin);
         break;
     }
     if (t.necklace) {
-      for (let x = 20; x <= 31; x++) { const y = Math.round(39 + ((x + 0.5 - CX) ** 2) / 14); set(x, y, C.gold); }
-      P(25, 43, 2, 2, C.gold); set(25, 43, shade(C.gold, 0.4));
+      for (let x = 21; x <= 30; x++) { const y = Math.round(39 + ((x + 0.5 - CX) ** 2) / 10); set(x, y, C.gold); }
+      const pc = t.pendant || C.gold;
+      P(25, 42, 2, 2, pc); set(25, 42, shade(pc, 0.4));
     }
 
     // ------------------------------------------------ head
+    const earX = CX - F.rx - 0.9, bigEars = t.ears === 'big';
     if (!longHair) {
-      const ear = ell(14.6, 23.5, 2.3, 3.6);
+      const ear = ell(earX - (bigEars ? 0.5 : 0), 23.5, bigEars ? 2.9 : 2.3, bigEars ? 4.2 : 3.6);
       fill(ear, C.skin); fill(mx(ear), C.skin);
-      P2(14, 23, 1, 2, C.skinDD);
+      P2(Math.round(earX - 0.5), 23, 1, 2, C.skinDD);
     }
     const dxEdge = F.rx * 0.55;
     fill(head, C.skin, { tex: (x, y, col) => (col === C.skin && x + 0.5 - CX > dxEdge ? C.skinD : null) });
-    if (t.earrings) { P2(14, 27, 1, 2, C.gold); }
+    if (t.earrings) P2(Math.round(earX - 0.5), 27, 1, 2, t.earringColor || C.gold);
+    // age lines and ruddy cheeks (drawn before hair and beard, which cover them where they overlap)
+    if (age === 'senior') {
+      P(22, 15, 3, 1, C.skinD); P(27, 15, 3, 1, C.skinD); P(23, 17, 6, 1, C.skinD);      // forehead
+      P2(16, 21, 1, 1, C.skinD); P2(16, 23, 1, 1, C.skinD);                               // crow's feet
+    }
+    if (age !== 'young') { P2(21, 27, 1, 2, C.skinD); P2(20, 29, 1, 1, C.skinD); }        // smile folds
+    if (t.ruddy) P2(17, 25, 3, 2, mix(C.skin, '#d45a50', 0.22));
 
     // beard
     if (t.beard !== 'none') {
@@ -219,7 +254,16 @@ window.PortraitKit = (() => {
     }
 
     // ------------------------------------------------ hair (front)
-    if (bald) { P(19, 11, 4, 1, C.skinL); P(18, 12, 2, 1, C.skinL); }
+    if (bald) {
+      P(19, 11, 4, 1, C.skinL); P(18, 12, 2, 1, C.skinL);
+      if (t.rim) {                                   // shaved head: stubble rim above the ears
+        const rc = t.rim === true ? C.hair : t.rim;
+        for (let y = 13; y <= 24; y++) for (let x = 0; x < W; x++) {
+          if (!head(x, y) || Math.abs(x + 0.5 - CX) < F.rx - 2.6 + (y < 17 ? (17 - y) * 0.6 : 0)) continue;
+          set(x, y, mix(C.skin, rc, (x + y) % 2 ? 0.3 : 0.48));
+        }
+      }
+    }
     else drawHair();
 
     // glasses
@@ -264,23 +308,65 @@ window.PortraitKit = (() => {
         if (y >= 9 && y <= 11 && x < CX + 2 && (x + y) % 4 !== 0) return C.hairL;   // shine band
         return null;
       };
+      // fade: short faded sides (dithered skin + hair); roots: darker colour near the scalp
+      const fade = t.fade ?? ['sidepart', 'crop'].includes(t.hairStyle);
+      const hfill = (mask, base, o) => {
+        fill(mask, base, o);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          if (!mask(x, y)) continue;
+          if (fade && y >= 14 && adx(x) > F.rx - 2.2) set(x, y, mix(C.skin, C.hair, (x + y) % 2 ? 0.5 : 0.72));
+          else if (t.roots && (y >= 13 || adx(x) > F.rx - 3) && (x * 3 + y) % 3 !== 0) set(x, y, mix(C.hair, t.roots, 0.55));
+        }
+      };
+      const part = t.part === 'right' ? 1 : -1;
       let m;
       switch (t.hairStyle) {
+        case 'sidepart': {                           // undercut with a side part, swept over
+          const px = CX + part * 4.5;
+          const vol = ell(CX - part * 1.5, 10, F.rx - 0.5, 4.8);
+          m = or(and(scalp, below(capped(x => 14.5 + Math.max(0, adx(x) - 6.5) * 1.4))), vol);
+          hfill(m, C.hair, { tex: (x, y, col) => {
+            if (col !== C.hair) return null;
+            if (Math.round(px) === x && y >= 8 && y <= 13) return C.hairD;               // the part
+            if ((x * part * -1 * 2 + y * 3) % 7 === 0) return C.hairD;                   // swept strands
+            if (y >= 7 && y <= 9 && (x - CX) * part < 2 && (x + y) % 3 !== 0) return C.hairL;
+            return null;
+          } });
+          return;
+        }
+        case 'crop': {                               // short textured crop, small spikes at the front
+          const spikes = [];
+          for (let i = 0; i < 6; i++) { const tx = 17 + i * 3.6; spikes.push(poly([[tx - 2.2, 11.5], [tx + 0.6, 6.5 + (i % 2)], [tx + 2.2, 11.5]])); }
+          m = or(and(scalp, below(capped(x => 14.5 + Math.max(0, adx(x) - 6.5) * 1.4))), ...spikes);
+          hfill(m, C.hair, { tex: (x, y, col) => (col === C.hair && (x * 5 + y * 3) % 7 === 0 ? C.hairL : tex(x, y, col)) });
+          return;
+        }
+        case 'buzz': {                               // very short all over: scalp shows through
+          m = and(scalp, below(capped(x => 14 + Math.max(0, adx(x) - 6) * 1.5)));
+          hfill(m, C.hair, { flat: true, tex: (x, y) => mix(C.skin, C.hair, (x + y) % 2 ? 0.62 : 0.8) });
+          return;
+        }
+        case 'slick': {                              // combed straight back, receding temples
+          const hl = x => { const a = adx(x); return a < 2.5 ? 12.5 + a * 0.2 : a < 7.5 ? 11.2 : Math.min(24, 11.2 + (a - 7.5) * 2.6); };
+          m = or(and(scalp, below(hl)), and(ell(CX, 9.5, F.rx, 4), below(hl)));
+          hfill(m, C.hair, { tex: (x, y, col) => (col !== C.hair ? null : (Math.abs(x - CX) * 2 + y * 5) % 9 === 0 ? C.hairD : y <= 9 && (x + y) % 3 === 0 ? C.hairL : null) });
+          return;
+        }
         case 'swept': {
           const hl = capped(x => 15.5 + (x < CX ? Math.max(0, CX - x - 3) * 0.55 : -0.5) + Math.max(0, adx(x) - 7) * 1.3);
           m = and(scalp, below(hl));
-          fill(m, C.hair, { tex: (x, y, col) => (col === C.hair && (x - y * 2) % 5 === 0 && y < 17 ? C.hairL : tex(x, y, col)) });
+          hfill(m, C.hair, { tex: (x, y, col) => (col === C.hair && (x - y * 2) % 5 === 0 && y < 17 ? C.hairL : tex(x, y, col)) });
           return;
         }
         case 'quiff':
           m = or(and(scalp, below(capped(x => 15 + Math.max(0, adx(x) - 6) * 1.3))), ell(CX - 2, 9.5, 9, 4.8));
-          fill(m, C.hair, { tex: (x, y, col) => (col === C.hair && y < 11 && (x + y) % 3 === 0 ? C.hairL : tex(x, y, col)) });
+          hfill(m, C.hair, { tex: (x, y, col) => (col === C.hair && y < 11 && (x + y) % 3 === 0 ? C.hairL : tex(x, y, col)) });
           return;
         case 'spiky': {
           const spikes = [];
           for (let i = 0; i < 6; i++) { const tx = 15.5 + i * 4.2, ty = 4.5 + (i % 2) * 1.5; spikes.push(poly([[tx - 3, 12], [tx, ty], [tx + 3, 12]])); }
           m = or(and(scalp, below(capped(x => 15.5 + Math.max(0, adx(x) - 6) * 1.3))), ...spikes);
-          fill(m, C.hair, { tex });
+          hfill(m, C.hair, { tex });
           return;
         }
         case 'curly': {
@@ -288,20 +374,20 @@ window.PortraitKit = (() => {
           const bumps = [];
           for (let a = Math.PI * 1.05; a <= Math.PI * 1.95; a += 0.22) bumps.push(ell(CX + Math.cos(a) * (F.rx + 2.5), CY - 2 + Math.sin(a) * (RY + 2), 2.6, 2.6));
           m = and(or(big, ...bumps), below(capped(x => 15 + Math.max(0, adx(x) - 7) * 1.5, 23)));
-          fill(m, C.hair, { tex: (x, y, col) => (col !== C.hair ? null : (x * 3 + y * 5) % 7 === 0 ? C.hairD : (x * 5 + y * 3) % 11 === 0 ? C.hairL : null) });
+          hfill(m, C.hair, { tex: (x, y, col) => (col !== C.hair ? null : (x * 3 + y * 5) % 7 === 0 ? C.hairD : (x * 5 + y * 3) % 11 === 0 ? C.hairL : null) });
           return;
         }
         case 'receding': {
           const hl = x => { const a = adx(x); return a < 2.5 ? 13.5 : a < 8 ? 11 : Math.min(24, 11 + (a - 8) * 3); };
           m = and(scalp, below(hl));
-          fill(m, C.hair, { tex });
+          hfill(m, C.hair, { tex });
           P(20, 10, 2, 1, C.skinL);
           return;
         }
         case 'long': {
           const fringe = and(scalp, below(x => 13.5 + Math.min(adx(x), 6) * 0.5));
           const curtains = and(or(scalp, rect(0, CY, W, 47)), (x, y) => adx(x) >= 9 && adx(x) <= 14.5 && y >= 14 && y <= 47 - (adx(x) > 13 ? 2 : 0));
-          fill(or(fringe, curtains), C.hair, { tex: (x, y, col) => (col !== C.hair ? null : x % 3 === 0 ? C.hairD : (x + y) % 7 === 0 ? C.hairL : null) });
+          hfill(or(fringe, curtains), C.hair, { tex: (x, y, col) => (col !== C.hair ? null : x % 3 === 0 ? C.hairD : (x + y) % 7 === 0 ? C.hairL : null) });
           return;
         }
         case 'pixie': {
@@ -309,13 +395,13 @@ window.PortraitKit = (() => {
           for (let i = 0; i < 4; i++) tufts.push(poly([[17 + i * 5, 11], [19 + i * 5 + (i % 2), 7 + (i % 2)], [22 + i * 5, 11]]));
           const fringe = (x, y) => y >= 14 && y < 17 + ((x * 7) % 4 < 2 ? 1 : 0) && adx(x) < 8 && x < CX + 3;
           m = or(and(scalp, below(capped(x => 15 + Math.max(0, adx(x) - 6) * 1.5))), ...tufts, fringe);
-          fill(m, C.hair, { tex: (x, y, col) => (col === C.hair && (x * 2 + y) % 5 === 0 ? C.hairL : tex(x, y, col)) });
+          hfill(m, C.hair, { tex: (x, y, col) => (col === C.hair && (x * 2 + y) % 5 === 0 ? C.hairL : tex(x, y, col)) });
           return;
         }
         case 'short':
         default:
           m = and(scalp, below(capped(x => 15.5 + Math.max(0, adx(x) - 6) * 1.3)));
-          fill(m, C.hair, { tex });
+          hfill(m, C.hair, { tex });
       }
     }
 

@@ -431,8 +431,15 @@ window.AvatarKit = (() => {
   }
 
   // Build every frame for one character.
+  // Portrait-only hairstyles / face shapes (portraits.js) mapped to the nearest sprite version.
+  const SPRITE_HAIR = { sidepart: 'quiff', crop: 'spiky', buzz: 'short', slick: 'receding' };
+  const SPRITE_FACE = { long: 'oval', full: 'round' };
   function build(traits) {
     const t = Object.assign({}, DEFAULTS, traits);
+    t.hairStyle = SPRITE_HAIR[t.hairStyle] || t.hairStyle;
+    t.face = SPRITE_FACE[t.face] || t.face;
+    if (t.topStyle === 'vneck') t.topStyle = 'top';
+    if (t.pattern === 'check') t.stripes = true;
     const walk = dir => [0, 1, 2, 3].map(f => render(t, dir, 'walk', f, false));
     const left = walk('left');
     const blinkLeft = render(t, 'left', 'walk', 0, true);
