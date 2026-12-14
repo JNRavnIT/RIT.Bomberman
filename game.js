@@ -1129,9 +1129,14 @@
   // Colleague look: animated pixel sprite (2× scale) standing on a player-coloured ring.
   function drawSprite(p, spr, px, py) {
     const dir = p.dir || 'down';
+    const frame = p.moving ? Math.floor(p.anim * 2.6) % 4 : 0;
+    const blinking = !p.moving && (clock + p.slot * 1.3) % 3.2 < 0.14;
+    // Big-head look: the sprite's body with the detailed portrait head (portraits.js) on top.
+    const a = avatars[cfg.faces[p.slot]], head = a && a.portrait && a.portrait.head;
     let img;
-    if (p.moving) img = spr[dir][Math.floor(p.anim * 2.6) % 4];
-    else if (spr.blink[dir] && (clock + p.slot * 1.3) % 3.2 < 0.14) img = spr.blink[dir];
+    if (head && spr.body) img = spr.body[dir][frame];
+    else if (p.moving) img = spr[dir][frame];
+    else if (spr.blink[dir] && blinking) img = spr.blink[dir];
     else img = spr[dir][0];
     // team ring under the feet
     ctx.strokeStyle = p.pal.body; ctx.lineWidth = 2.5;
@@ -1143,11 +1148,21 @@
     ctx.imageSmoothingEnabled = false;
     if (p.flash > 0 || !p.alive) ctx.filter = !p.alive ? 'sepia(1) saturate(4) hue-rotate(-40deg)' : 'brightness(2.2)';
     ctx.drawImage(img, dx, dy, w, h);
+    let topY = dy;
+    if (head && spr.body) {
+      // The sprite torso starts at canvas row 17 (drawn at 2× = 34 px); the body dips 2 px on step frames.
+      const himg = dir === 'up' ? head.back : blinking ? head.blink : head.front;
+      const bob = frame % 2 === 1 ? 2 : 0;
+      const hx = Math.round(px - himg.width / 2) + (dir === 'left' ? -1 : dir === 'right' ? 1 : 0);
+      const hy = dy + 34 + bob - head.neckY;
+      ctx.drawImage(himg, hx, hy);
+      topY = hy + head.top;
+    }
     ctx.filter = 'none';
     ctx.imageSmoothingEnabled = true;
     // small team marker above the head
     if (p.alive) {
-      const my = dy - 2 + Math.sin(clock * 5 + p.slot) * 1.5;
+      const my = topY - 2 + Math.sin(clock * 5 + p.slot) * 1.5;
       ctx.fillStyle = p.pal.body; ctx.strokeStyle = '#0b1117'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(px - 5, my - 6); ctx.lineTo(px + 5, my - 6); ctx.lineTo(px, my); ctx.closePath(); ctx.stroke(); ctx.fill();
     }

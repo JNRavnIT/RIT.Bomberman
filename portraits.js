@@ -28,6 +28,7 @@ window.PortraitKit = (() => {
     slim: { sw: 15.5, nw: 4.5 }, average: { sw: 17, nw: 5 }, broad: { sw: 19, nw: 6 },
   };
   const FACE_CROP = [11, 4, 30];
+  const HEAD_CROP = [8, 0, 36, 42];             // x, y, w, h of the head-only renders
 
   // ---------------------------------------------------------------- mask helpers (pixel centres)
   const ell = (cx, cy, rx, ry, n = 2) => (x, y) => Math.abs((x + 0.5 - cx) / rx) ** n + Math.abs((y + 0.5 - cy) / ry) ** n <= 1;
@@ -54,8 +55,10 @@ window.PortraitKit = (() => {
   const mpts = pts => pts.map(([x, y]) => [W - x, y]);
 
   // ---------------------------------------------------------------- one frame
-  // pose: 'idle' | 'win'
-  function render(t, pose, frame, blink) {
+  // pose: 'idle' | 'win'. mode: 'full' (the portrait) | 'head' | 'back' (head only, front or back
+  // view, cropped to HEAD_CROP: the arena draws it on the sprite's body)
+  function render(t, pose, frame, blink, mode = 'full') {
+    const headOnly = mode !== 'full', back = mode === 'back';
     const buf = new Array(W * H).fill(null);
     const set = (x, y, col) => { if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = col; };
     const P = (x, y, w, h, col) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(x + i, y + j, col); };
@@ -109,7 +112,12 @@ window.PortraitKit = (() => {
       fill(back, C.hairD, { tex: (x, y) => ((x * 3 + y) % 7 === 0 ? shade(C.hairD, -0.2) : null) });
     }
 
+    // fabric patterns: vertical stripes or a small check
+    const stripes = t.stripes ? (x, y, col) => (x % 3 === 0 ? shade(col, -0.18) : null)
+      : t.pattern === 'check' ? (x, y, col) => (x % 4 === 0 || y % 4 === 0 ? shade(col, (x % 4 === 0 && y % 4 === 0) ? -0.26 : -0.13) : null)
+      : null;
     // ------------------------------------------------ torso + clothes
+    if (!headOnly) {
     const torso = (x, y) => {
       if (y < 38) return false;
       const dx = Math.abs(x + 0.5 - CX), hw = B.sw + Math.max(0, y - 46) * 0.2;
@@ -118,10 +126,6 @@ window.PortraitKit = (() => {
       if (y < 45 && dx > inner) { const ex = (dx - inner) / (hw - inner), ey = (45 - (y + 0.5)) / 7; return ex * ex + ey * ey <= 1; }
       return true;
     };
-    // fabric patterns: vertical stripes or a small check
-    const stripes = t.stripes ? (x, y, col) => (x % 3 === 0 ? shade(col, -0.18) : null)
-      : t.pattern === 'check' ? (x, y, col) => (x % 4 === 0 || y % 4 === 0 ? shade(col, (x % 4 === 0 && y % 4 === 0) ? -0.26 : -0.13) : null)
-      : null;
     const folds = [[15, 47], [16, 48], [16, 49], [36, 47], [35, 48], [35, 49], [20, 57], [21, 58], [32, 56], [31, 57]];
     fill(torso, C.top, { tex: (x, y, col) => {
       if (col !== C.top) return null;
@@ -191,6 +195,8 @@ window.PortraitKit = (() => {
       P(25, 42, 2, 2, pc); set(25, 42, shade(pc, 0.4));
     }
 
+    }
+
     // ------------------------------------------------ head
     const earX = CX - F.rx - 0.9, bigEars = t.ears === 'big';
     if (!longHair) {
@@ -201,6 +207,7 @@ window.PortraitKit = (() => {
     const dxEdge = F.rx * 0.55;
     fill(head, C.skin, { tex: (x, y, col) => (col === C.skin && x + 0.5 - CX > dxEdge ? C.skinD : null) });
     if (t.earrings) P2(Math.round(earX - 0.5), 27, 1, 2, t.earringColor || C.gold);
+    if (!back) {
     // age lines and ruddy cheeks (drawn before hair and beard, which cover them where they overlap)
     if (age === 'senior') {
       P(22, 15, 3, 1, C.skinD); P(27, 15, 3, 1, C.skinD); P(23, 17, 6, 1, C.skinD);      // forehead
@@ -253,10 +260,15 @@ window.PortraitKit = (() => {
       P(23, 30, 6, 1, C.mouth); P(24, 31, 4, 1, C.lip); set(25, 33, C.skinD); set(26, 33, C.skinD);
     }
 
+    }
+
     // ------------------------------------------------ hair (front)
     if (bald) {
       P(19, 11, 4, 1, C.skinL); P(18, 12, 2, 1, C.skinL);
-      if (t.rim) {                                   // shaved head: stubble rim above the ears
+      if (t.rim && back) {
+        const rc = t.rim === true ? C.hair : t.rim;
+        for (let y = 17; y < H; y++) for (let x = 0; x < W; x++) if (head(x, y)) set(x, y, mix(C.skin, rc, (x + y) % 2 ? 0.3 : 0.48));
+      } else if (t.rim) {                            // shaved head: stubble rim above the ears
         const rc = t.rim === true ? C.hair : t.rim;
         for (let y = 13; y <= 24; y++) for (let x = 0; x < W; x++) {
           if (!head(x, y) || Math.abs(x + 0.5 - CX) < F.rx - 2.6 + (y < 17 ? (17 - y) * 0.6 : 0)) continue;
@@ -267,7 +279,7 @@ window.PortraitKit = (() => {
     else drawHair();
 
     // glasses
-    if (t.glasses) {
+    if (t.glasses && !back) {
       const gc = t.glassesColor, round = t.glassesShape === 'round';
       for (const flip of [false, true]) {
         const X = x => (flip ? W - 1 - x : x);
@@ -281,7 +293,13 @@ window.PortraitKit = (() => {
     }
 
     // ------------------------------------------------ arms
-    drawArms();
+    if (!headOnly) drawArms();
+    else {                              // head only: trim anything hanging below the chin (long hair), rounded
+      for (let y = chinY + 2; y < H; y++) for (let x = 0; x < W; x++) {
+        const a = Math.abs(x + 0.5 - CX);
+        if (y > chinY + 5 - (a > 12 ? 2 : a > 10 ? 1 : 0)) buf[y * W + x] = null;
+      }
+    }
 
     // ------------------------------------------------ outline + pixels out
     const out = buf.slice();
@@ -290,10 +308,19 @@ window.PortraitKit = (() => {
       const near = (x > 0 && buf[y * W + x - 1]) || (x < W - 1 && buf[y * W + x + 1]) || (y > 0 && buf[(y - 1) * W + x]) || (y < H - 1 && buf[(y + 1) * W + x]);
       if (near) out[y * W + x] = OUTLINE;
     }
+    const [ox, oy, cw, ch] = headOnly ? HEAD_CROP : [0, 0, W, H];
     const c = document.createElement('canvas');
-    c.width = W; c.height = H;
+    c.width = cw; c.height = ch;
     const g = c.getContext('2d');
-    for (let i = 0; i < W * H; i++) if (out[i]) { g.fillStyle = out[i]; g.fillRect(i % W, (i / W) | 0, 1, 1); }
+    let top = ch;
+    for (let y = oy; y < oy + ch; y++) for (let x = ox; x < ox + cw; x++) {
+      const col = out[y * W + x];
+      if (!col) continue;
+      g.fillStyle = col; g.fillRect(x - ox, y - oy, 1, 1);
+      top = Math.min(top, y - oy);
+    }
+    c.neckY = chinY + 1 - oy;           // where the chin meets the neck, in canvas rows
+    c.top = top;                        // first opaque row
     return c;
 
     // ---------------------------------------------------------------- hair styles
@@ -314,10 +341,20 @@ window.PortraitKit = (() => {
         fill(mask, base, o);
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
           if (!mask(x, y)) continue;
-          if (fade && y >= 14 && adx(x) > F.rx - 2.2) set(x, y, mix(C.skin, C.hair, (x + y) % 2 ? 0.5 : 0.72));
-          else if (t.roots && (y >= 13 || adx(x) > F.rx - 3) && (x * 3 + y) % 3 !== 0) set(x, y, mix(C.hair, t.roots, 0.55));
+          // faded: the sides from the front; the whole lower back of the head from behind
+          if (fade && y >= 14 && (adx(x) > F.rx - 2.2 || (back && y >= 16))) set(x, y, mix(C.skin, C.hair, (x + y) % 2 ? 0.5 : 0.72));
+          else if (t.roots && (y >= 13 || adx(x) > F.rx - 3) && (x + y * 2) % 3 !== 0) set(x, y, mix(C.hair, t.roots, 0.55));
         }
       };
+      if (back && longHair) {                        // back of the head: one sheet of long hair
+        hfill(or(ell(CX, CY - 1, F.rx + 1.8, RY + 1.6), and(rect(CX - 14.5, CY, CX + 13.5, H), ell(CX, CY + 10, 14.5, 22))), C.hair,
+          { tex: (x, y, col) => (col !== C.hair ? null : x % 3 === 0 ? C.hairD : (x + y) % 7 === 0 ? C.hairL : null) });
+        return;
+      }
+      if (back) {                                    // back of the head: hair down to the nape
+        const nape = t.hairStyle === 'buzz' || fade ? 26 : 30;
+        hfill(and(ell(CX, CY - 1, F.rx + 1.6, RY + 1.4), (x, y) => y < nape), C.hair, { tex: t.hairStyle === 'buzz' ? (x, y) => mix(C.skin, C.hair, (x + y) % 2 ? 0.62 : 0.8) : tex });
+      }
       const part = t.part === 'right' ? 1 : -1;
       let m;
       switch (t.hairStyle) {
@@ -468,6 +505,11 @@ window.PortraitKit = (() => {
       blink: render(t, 'idle', 0, true),
       win: [render(t, 'win', 0, false), render(t, 'win', 1, false)],
       face: FACE_CROP,
+      // arena head: front, front blinking, back; neckY/top in their canvas rows
+      head: (() => {
+        const front = render(t, 'idle', 0, false, 'head');
+        return { front, blink: render(t, 'idle', 0, true, 'head'), back: render(t, 'idle', 0, false, 'back'), neckY: front.neckY, top: front.top };
+      })(),
     };
   }
 

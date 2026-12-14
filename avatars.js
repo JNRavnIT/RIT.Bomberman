@@ -37,7 +37,7 @@ window.AvatarKit = (() => {
 
   // ---------------------------------------------------------------- one frame
   // dir: 'down' | 'up' | 'left'   pose: 'walk' | 'cheer'
-  function render(t, dir, pose, frame, blink) {
+  function render(t, dir, pose, frame, blink, noHead) {   // noHead: body only (arena + portrait head)
     const c = document.createElement('canvas');
     c.width = CW; c.height = CH;
     const g = c.getContext('2d');
@@ -130,6 +130,7 @@ window.AvatarKit = (() => {
       drawLegsFront(back);
       drawTorsoFront(back);
       drawArmsFront();
+      if (noHead) return;
 
       // neck shadow + head
       P(8, 13 + u, 4, 1, C.skinDD);
@@ -349,6 +350,7 @@ window.AvatarKit = (() => {
       else P(ax, y0, 2, 4, C.topD);
       P(hx, y0 + 4, 2, 1, C.skin);
 
+      if (noHead) return;
       // head
       P(9, 13 + u, 3, 1, C.skinDD);
       headFill();
@@ -440,11 +442,14 @@ window.AvatarKit = (() => {
     t.face = SPRITE_FACE[t.face] || t.face;
     if (t.topStyle === 'vneck') t.topStyle = 'top';
     if (t.pattern === 'check') t.stripes = true;
-    const walk = dir => [0, 1, 2, 3].map(f => render(t, dir, 'walk', f, false));
+    const walk = (dir, noHead) => [0, 1, 2, 3].map(f => render(t, dir, 'walk', f, false, noHead));
+    const leftBody = walk('left', true);
     const left = walk('left');
     const blinkLeft = render(t, 'left', 'walk', 0, true);
     return {
       down: walk('down'), up: walk('up'), left, right: left.map(mirror),
+      // headless walk frames: the arena puts the detailed portrait head (portraits.js) on top
+      body: { down: walk('down', true), up: walk('up', true), left: leftBody, right: leftBody.map(mirror) },
       blink: { down: render(t, 'down', 'walk', 0, true), up: null, left: blinkLeft, right: mirror(blinkLeft) },
       cheer: [render(t, 'down', 'cheer', 0, false), render(t, 'down', 'cheer', 1, false)],
     };
