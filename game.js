@@ -10,10 +10,10 @@
   const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
   const OPP = { up: 'down', down: 'up', left: 'right', right: 'left' };
   const PAL = [
-    { body: '#3ec7ff', dark: '#16658c', light: '#c4efff', name: 'Volt' },
-    { body: '#ff4f9a', dark: '#962356', light: '#ffc9e0', name: 'Rosa' },
-    { body: '#86e04a', dark: '#41801c', light: '#dcf8c8', name: 'Moss' },
-    { body: '#ffa53a', dark: '#a0580c', light: '#ffe3bf', name: 'Ember' },
+    { body: '#3ec7ff', dark: '#16658c', light: '#c4efff', name: 'Volt', color: 'Blue' },
+    { body: '#ff4f9a', dark: '#962356', light: '#ffc9e0', name: 'Rosa', color: 'Pink' },
+    { body: '#86e04a', dark: '#41801c', light: '#dcf8c8', name: 'Moss', color: 'Green' },
+    { body: '#ffa53a', dark: '#a0580c', light: '#ffe3bf', name: 'Ember', color: 'Orange' },
   ];
   const SPAWNS = [[1, 1], [W - 2, H - 2], [W - 2, 1], [1, H - 2]];
   const ITEM_WEIGHTS = { bomb: 30, fire: 30, speed: 16, kick: 9, maxfire: 4, skull: 8 };
@@ -45,8 +45,47 @@
   let hidden = {}, items = {}, flames = {}, burning = {}, bombs = [], players = [], particles = [];
   let phase = 'menu', paused = false, timeLeft = ROUND_T, sd = null, introT = 0, endT = 0, resultT = 0;
   let shake = 0, clock = 0, banner = null, hudT = 0;
-  const cfg = { slots: ['p1', 'bot', 'bot', 'bot'], wins: 3, level: 'normal' };
+  const cfg = { slots: ['p1', 'bot', 'bot', 'bot'], faces: [-1, -1, -1, -1], wins: 3, level: 'normal' };
   let match = null;
+
+  // ---------------------------------------------------------------- colleague avatars
+  // Characters are pixel-art sprites generated from traits by avatars.js (AvatarKit).
+  const AK = (typeof window !== 'undefined' && window.AvatarKit) || null;
+  const COLLEAGUES = (typeof window !== 'undefined' && window.COLLEAGUES) || [];
+  const avatars = COLLEAGUES.map(c => ({ name: c.name, sprite: AK && typeof document !== 'undefined' && document.createElement('canvas').getContext ? safeBuild(c) : null }));
+  function safeBuild(c) { try { return AK.build(c); } catch (e) { console.warn('Avatar failed for', c.name, e); return null; } }
+  const SPR_W = AK ? AK.W : 18, SPR_H = AK ? AK.H : 24;
+  const spriteOf = slot => { const a = avatars[cfg.faces[slot]]; return a && a.sprite ? a.sprite : null; };
+  const nameOfSlot = slot => (avatars[cfg.faces[slot]] || PAL[slot]).name;
+  // Paint a slot's character into a small canvas (menu, HUD, result screen).
+  function paintFace(canvas, slot, img) { paintSprite(canvas, spriteOf(slot), img, PAL[slot]); }
+  function paintSprite(canvas, spr, img, pal) {
+    const g = canvas.getContext('2d');
+    canvas.width = SPR_W; canvas.height = SPR_H;
+    g.clearRect(0, 0, SPR_W, SPR_H);
+    if (spr) g.drawImage(img || spr.down[0], 0, 0);
+    else if (pal) { // robot fallback
+      g.fillStyle = pal.dark; g.beginPath(); g.arc(SPR_W / 2, SPR_H / 2 + 2, 7, 0, 7); g.fill();
+      g.fillStyle = pal.body; g.beginPath(); g.arc(SPR_W / 2, SPR_H / 2 + 2, 6, 0, 7); g.fill();
+      g.fillStyle = '#0f1d27'; g.fillRect(SPR_W / 2 - 4, SPR_H / 2, 8, 3);
+    }
+  }
+  // Small animated canvases outside the arena: select-screen previews walk, picks and the winner cheer.
+  // Entry: { canvas, slot | avatar, kind: 'walk' | 'cheer', active?: () => bool (static first frame when false) }
+  let uiAnims = [], uiAnimT = 0, uiFrame = 0;
+  function tickUiAnims(dt) {
+    uiAnimT -= dt;
+    if (uiAnimT > 0) return;
+    uiAnimT = 0.16; uiFrame++;
+    uiAnims = uiAnims.filter(a => a.canvas.isConnected || a.canvas.id);
+    for (const a of uiAnims) {
+      if (!a.canvas.isConnected) continue;
+      const spr = a.avatar != null ? (avatars[a.avatar] || {}).sprite : spriteOf(a.slot);
+      if (!spr) continue;
+      const on = !a.active || a.active();
+      paintSprite(a.canvas, spr, !on ? spr.down[0] : a.kind === 'cheer' ? spr.cheer[(uiFrame >> 1) % 2] : spr.down[uiFrame % 4]);
+    }
+  }
 
   // ---------------------------------------------------------------- audio
   let ac = null, master = null, noiseBuf = null, muted = false, lastBoom = 0;
@@ -94,6 +133,9 @@
     kick: () => tone(150, 0.07, 'triangle', 0.3, 0.6),
     thud: () => noise(0.18, 0.3, 500),
     go: () => { tone(440, 0.1, 'square', 0.1); tone(880, 0.2, 'square', 0.12, 0, 0.1); },
+    tick: () => tone(520, 0.04, 'square', 0.06),
+    deny: () => tone(120, 0.15, 'square', 0.12, 0.7),
+    lock: () => { tone(523, 0.08, 'square', 0.1); tone(784, 0.14, 'square', 0.1, 0, 0.07); },
     hurry: () => [0, 0.18, 0.36].forEach(d => tone(880, 0.12, 'square', 0.12, 0, d)),
     win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'square', 0.1, 0, i * 0.12)),
   };
@@ -105,6 +147,7 @@
     ensureAudio();
     if (GAME_KEYS.has(e.code) && phase !== 'menu') e.preventDefault();
     if (!held.has(e.code)) { held.add(e.code); keyTime[e.code] = ++keyTick; pressed.add(e.code); }
+    if (phase === 'select') { if (e.code === 'Escape') backToMenu(); else selectKey(e.code); return; }
     if (e.code === 'Escape' && (phase === 'play' || phase === 'intro' || phase === 'ending')) togglePause();
     if (e.code === 'KeyM') muted = !muted;
     if ((e.code === 'Space' || e.code === 'Enter') && phase === 'result' && resultT > 0.8) { e.preventDefault(); continueFromResult(); }
@@ -147,7 +190,7 @@
   function makePlayer(slot, kind) {
     const [sx, sy] = SPAWNS[slot];
     return {
-      slot, kind, pal: PAL[slot], x: sx + 0.5, y: sy + 0.5, alive: true, deathT: 0,
+      slot, kind, pal: PAL[slot], name: nameOfSlot(slot), x: sx + 0.5, y: sy + 0.5, alive: true, deathT: 0,
       speed: 3.6, maxBombs: 1, range: 2, kick: false, active: 0,
       dir: 'down', anim: 0, moving: false, disease: null, diseaseT: 0, flash: 0,
       ai: kind === 'bot' ? { t: Math.random() * 0.2, path: [], wantBomb: false, goal: -1 } : null,
@@ -585,11 +628,15 @@
     const champion = winner && match.scores[winner.slot] >= cfg.wins ? winner : null;
     phase = 'result'; resultT = 0;
     if (winner) sfx.win();
-    $('resTitle').textContent = champion ? `${champion.pal.name} wins the match!`
-      : winner ? `${winner.pal.name} takes round ${match.round}` : 'Draw — nobody survived';
+    $('resTitle').textContent = champion ? `${champion.name} wins the match!`
+      : winner ? `${winner.name} takes round ${match.round}` : 'Draw — nobody survived';
     $('resTitle').style.color = winner ? winner.pal.body : '';
+    const rf = $('resFace');
+    rf.style.display = winner ? 'block' : 'none';
+    uiAnims = uiAnims.filter(a => a.canvas !== rf);
+    if (winner) { rf.style.setProperty('--c', winner.pal.body); paintFace(rf, winner.slot); uiAnims.push({ canvas: rf, slot: winner.slot, kind: 'cheer' }); }
     $('resScores').innerHTML = players.map(p =>
-      `<div class="score" style="--c:${p.pal.body}"><b>${p.pal.name}</b><span>${labelFor(p.kind)}</span>` +
+      `<div class="score" style="--c:${p.pal.body}"><b>${esc(p.name)}</b><span>${labelFor(p.kind)}</span>` +
       `<span class="pips">${'●'.repeat(match.scores[p.slot])}${'○'.repeat(Math.max(0, cfg.wins - match.scores[p.slot]))}</span></div>`
     ).join('');
     const btns = $('resButtons');
@@ -615,26 +662,28 @@
     b.onclick = () => { ensureAudio(); b.blur(); fn(); };
     return b;
   }
-  function backToMenu() { phase = 'menu'; paused = false; showOverlay('menu'); renderSlots(); }
+  function backToMenu() { phase = 'menu'; sel = null; paused = false; showOverlay('menu'); renderSlots(); }
   function togglePause(force) {
     if (phase === 'menu' || phase === 'result') return;
     paused = force === true ? true : !paused;
     showOverlay(paused ? 'pause' : null);
   }
   function showOverlay(id) {
-    for (const o of ['menu', 'result', 'pause']) $(o).classList.toggle('hidden', o !== id);
-    $('hud').style.visibility = id === 'menu' ? 'hidden' : 'visible';
+    for (const o of ['menu', 'select', 'result', 'pause']) $(o).classList.toggle('hidden', o !== id);
+    $('hud').style.visibility = id === 'menu' || id === 'select' ? 'hidden' : 'visible';
     document.activeElement && document.activeElement.blur && document.activeElement.blur();
   }
 
   const labelFor = k => ({ p1: 'Player 1 · WASD + Space', p2: 'Player 2 · Arrows + Enter', bot: 'Bot', off: '— empty —' })[k];
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function renderSlots() {
     const el = $('slots');
     el.innerHTML = '';
+    uiAnims = uiAnims.filter(a => a.canvas.isConnected);
     cfg.slots.forEach((k, i) => {
       const row = document.createElement('div');
       row.className = 'slot'; row.style.setProperty('--c', PAL[i].body);
-      row.innerHTML = `<span class="sw"></span><span class="nm">${PAL[i].name}</span>`;
+      row.innerHTML = `<span class="sw"></span><span class="nm">${PAL[i].color}</span>`;
       const b = document.createElement('button');
       b.textContent = labelFor(k);
       b.onclick = () => {
@@ -658,15 +707,166 @@
     $('menuMsg').textContent = '';
     cfg.wins = +$('wins').value; cfg.level = $('level').value;
     $('start').blur();
-    startMatch();
+    openSelect();
   };
+  // ---------------------------------------------------------------- character select
+  // Tile 0 is "Random", tile i+1 is avatars[i]. Humans move a cursor with their own keys and lock
+  // with their bomb key; moving again un-locks. Bots always take Random. A locked character is
+  // unavailable to everyone else, and Random resolves to unused characters when the match starts.
+  const SEL_COLS = 10;
+  let sel = null;
+  const humanSlots = () => cfg.slots.map((k, i) => (k === 'p1' || k === 'p2' ? i : -1)).filter(i => i >= 0);
+
+  function openSelect() {
+    const humans = humanSlots();
+    if (!avatars.some(a => a.sprite) || !humans.length) { sel = { humans: [], locked: {} }; confirmSelect(); return; }
+    sel = { humans, cursor: {}, locked: {}, countdown: 0, tiles: [] };
+    humans.forEach((s, n) => { sel.cursor[s] = Math.min(n + 1, avatars.length); });
+    phase = 'select';
+    buildSelectGrid();
+    renderSelect();
+    showOverlay('select');
+  }
+
+  const tileOwner = (tile, except) => tile === 0 ? -1 : sel.humans.find(s => s !== except && sel.locked[s] === tile) ?? -1;
+
+  function tryLock(s) {
+    const c = sel.cursor[s];
+    if (sel.locked[s] != null) return;
+    if (c > 0 && !avatars[c - 1].sprite) { sfx.deny(); return; }
+    if (tileOwner(c, s) >= 0) { sfx.deny(); return; }
+    sel.locked[s] = c; sfx.lock();
+  }
+
+  function selectKey(code) {
+    const total = avatars.length + 1;
+    let changed = false;
+    for (const s of sel.humans) {
+      const b = BIND[cfg.slots[s]];
+      let d = null;
+      if (code === b.left) d = -1; else if (code === b.right) d = 1;
+      else if (code === b.up) d = -SEL_COLS; else if (code === b.down) d = SEL_COLS;
+      if (d != null) {
+        if (sel.locked[s] != null) { delete sel.locked[s]; sfx.tick(); changed = true; continue; } // un-lock first
+        let c = sel.cursor[s];
+        if (Math.abs(d) === 1) c = (c + d + total) % total;
+        else if (c + d >= 0 && c + d < total) c += d;
+        if (c !== sel.cursor[s]) { sel.cursor[s] = c; sfx.tick(); changed = true; }
+      } else if (b.bomb.includes(code)) { tryLock(s); changed = true; }
+    }
+    if (!changed) return;
+    sel.countdown = sel.humans.every(h => sel.locked[h] != null) ? 1.5 : 0;
+    renderSelect();
+  }
+
+  function tickSelect(dt) {
+    if (!sel || !sel.countdown) return;
+    sel.countdown -= dt;
+    if (sel.countdown <= 0) { sel.countdown = 0; confirmSelect(); return; }
+    $('selHint').textContent = `All set — starting in ${Math.ceil(sel.countdown)}… (move to change your pick)`;
+  }
+
+  function confirmSelect() {
+    const used = new Set();
+    cfg.faces = [-1, -1, -1, -1];
+    for (const s of sel.humans) { const t = sel.locked[s]; if (t > 0) { cfg.faces[s] = t - 1; used.add(t - 1); } }
+    for (let s = 0; s < 4; s++) {                     // bots + humans who chose Random
+      if (cfg.slots[s] === 'off' || cfg.faces[s] >= 0) continue;
+      const pool = avatars.map((_, i) => i).filter(i => avatars[i].sprite && !used.has(i));
+      if (!pool.length) continue;                     // out of colleagues: robot fallback
+      const pick = pool[(Math.random() * pool.length) | 0];
+      cfg.faces[s] = pick; used.add(pick);
+    }
+    sel = null;
+    startMatch();
+  }
+
+  function buildSelectGrid() {
+    const grid = $('selGrid');
+    grid.innerHTML = '';
+    grid.style.gridTemplateColumns = `repeat(${SEL_COLS}, 1fr)`;
+    for (let t = 0; t <= avatars.length; t++) {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      if (t === 0) tile.innerHTML = '<div class="q">?</div><span class="nm">Random</span>';
+      else {
+        const cvs = document.createElement('canvas');
+        paintSprite(cvs, avatars[t - 1].sprite);
+        uiAnims.push({ canvas: cvs, avatar: t - 1, kind: 'walk', active: () => !!sel && sel.humans.some(s => sel.cursor[s] === t && sel.locked[s] == null) });
+        const nm = document.createElement('span');
+        nm.className = 'nm'; nm.textContent = avatars[t - 1].name;
+        tile.append(cvs, nm);
+      }
+      const tags = document.createElement('div');
+      tags.className = 'tags';
+      tile.append(tags);
+      tile.onclick = () => {                          // mouse: drives the first human player
+        if (!sel || !sel.humans.length) return;
+        const s = sel.humans[0];
+        delete sel.locked[s];
+        sel.cursor[s] = t;
+        tryLock(s);
+        sel.countdown = sel.humans.every(h => sel.locked[h] != null) ? 1.5 : 0;
+        renderSelect();
+      };
+      grid.append(tile);
+      sel.tiles.push(tile);
+    }
+  }
+
+  function renderSelect() {
+    // grid: cursors and taken tiles
+    sel.tiles.forEach((tile, t) => {
+      const here = sel.humans.filter(s => sel.cursor[s] === t);
+      const owner = tileOwner(t, -1);
+      tile.classList.toggle('hover', here.length > 0);
+      tile.classList.toggle('taken', owner >= 0);
+      if (here.length) tile.style.setProperty('--c', PAL[here[0]].body);
+      if (owner >= 0) tile.style.setProperty('--t', PAL[owner].body);
+      tile.querySelector('.tags').innerHTML = here.map(s =>
+        `<span class="tag" style="--c:${PAL[s].body}">${cfg.slots[s] === 'p1' ? 'P1' : 'P2'}${sel.locked[s] === t ? ' ✓' : ''}</span>`).join('');
+    });
+    // player cards
+    const cards = $('selSlots');
+    cards.innerHTML = '';
+    cfg.slots.forEach((k, s) => {
+      const card = document.createElement('div');
+      card.className = 'pcard' + (k === 'off' ? ' off' : '');
+      card.style.setProperty('--c', PAL[s].body);
+      const human = k === 'p1' || k === 'p2';
+      const t = human ? (sel.locked[s] ?? sel.cursor[s]) : 0;
+      const locked = human && sel.locked[s] != null;
+      if (k === 'off') card.innerHTML = '<div class="q">–</div><span class="who">Empty</span><span class="st">&nbsp;</span>';
+      else {
+        if (t > 0) {
+          const cvs = document.createElement('canvas');
+          paintSprite(cvs, avatars[t - 1].sprite);
+          uiAnims.push({ canvas: cvs, avatar: t - 1, kind: locked ? 'cheer' : 'walk' });
+          card.append(cvs);
+        } else card.insertAdjacentHTML('beforeend', '<div class="q">?</div>');
+        const who = human ? (k === 'p1' ? 'Player 1' : 'Player 2') : 'Bot';
+        const name = t > 0 ? avatars[t - 1].name : 'Random';
+        card.insertAdjacentHTML('beforeend',
+          `<span class="who">${esc(name)}</span><span class="st">${who} · ${!human ? 'random pick' : locked ? 'Ready!' : 'choosing…'}</span>`);
+        if (locked || !human) card.classList.add('ready');
+      }
+      cards.append(card);
+    });
+    if (!sel.countdown) {
+      const hints = sel.humans.map(s => cfg.slots[s] === 'p1' ? 'P1: WASD + Space' : 'P2: Arrows + Enter');
+      $('selHint').textContent = `${hints.join('   ·   ')}   ·   Esc: back`;
+    }
+  }
+  $('selBack').onclick = backToMenu;
+
   $('resume').onclick = () => togglePause();
   $('quit').onclick = backToMenu;
 
   function buildHud() {
     $('cards').innerHTML = players.map(p =>
-      `<div class="card" id="card${p.slot}" style="--c:${p.pal.body}"><b>${p.pal.name}</b>` +
+      `<div class="card" id="card${p.slot}" style="--c:${p.pal.body}"><canvas class="face"></canvas><b>${esc(p.name)}</b>` +
       `<span class="pips"></span><span class="stats"></span></div>`).join('');
+    for (const p of players) paintFace($('card' + p.slot).querySelector('canvas'), p.slot);
     updateHud();
   }
   function updateHud() {
@@ -815,6 +1015,8 @@
     }
     const r = T * 0.3, by = py - 5 + bob;
     ctx.fillStyle = '#0007'; ctx.beginPath(); ctx.ellipse(px, py + T * 0.33, r * 0.95, r * 0.32, 0, 0, 7); ctx.fill();
+    const spr = spriteOf(p.slot);
+    if (spr) { drawSprite(p, spr, px, py); ctx.restore(); return; }
     // feet
     ctx.fillStyle = p.pal.dark;
     ctx.beginPath(); ctx.ellipse(px - 8, py + T * 0.28 - Math.max(0, step) * 4, 6, 4, 0, 0, 7); ctx.fill();
@@ -841,6 +1043,33 @@
     }
     if (p.flash > 0) { ctx.globalAlpha = p.flash / 0.3 * 0.6; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(px, by, r + 2, 0, 7); ctx.fill(); }
     ctx.restore();
+  }
+
+  // Colleague look: animated pixel sprite (2× scale) standing on a player-coloured ring.
+  function drawSprite(p, spr, px, py) {
+    const dir = p.dir || 'down';
+    let img;
+    if (p.moving) img = spr[dir][Math.floor(p.anim * 2.6) % 4];
+    else if (spr.blink[dir] && (clock + p.slot * 1.3) % 3.2 < 0.14) img = spr.blink[dir];
+    else img = spr[dir][0];
+    // team ring under the feet
+    ctx.strokeStyle = p.pal.body; ctx.lineWidth = 2.5;
+    ctx.fillStyle = p.pal.body + '40';
+    ctx.beginPath(); ctx.ellipse(px, py + 17, 15, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
+    if (p.disease) { ctx.fillStyle = Math.sin(clock * 20) > 0 ? '#9dff3a55' : '#9dff3a20'; ctx.beginPath(); ctx.ellipse(px, py, 20, 24, 0, 0, 7); ctx.fill(); }
+    const w = SPR_W * 2, h = SPR_H * 2;
+    const dx = Math.round(px - w / 2), dy = Math.round(py + 21 - h);
+    ctx.imageSmoothingEnabled = false;
+    if (p.flash > 0 || !p.alive) ctx.filter = !p.alive ? 'sepia(1) saturate(4) hue-rotate(-40deg)' : 'brightness(2.2)';
+    ctx.drawImage(img, dx, dy, w, h);
+    ctx.filter = 'none';
+    ctx.imageSmoothingEnabled = true;
+    // small team marker above the head
+    if (p.alive) {
+      const my = dy - 2 + Math.sin(clock * 5 + p.slot) * 1.5;
+      ctx.fillStyle = p.pal.body; ctx.strokeStyle = '#0b1117'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(px - 5, my - 6); ctx.lineTo(px + 5, my - 6); ctx.lineTo(px, my); ctx.closePath(); ctx.stroke(); ctx.fill();
+    }
   }
 
   function render() {
@@ -912,6 +1141,8 @@
     pressed.clear();
     hudT -= dt;
     if (hudT <= 0 && match && phase !== 'menu') { hudT = 0.15; updateHud(); }
+    if (phase === 'select') tickSelect(dt);
+    if (phase === 'menu' || phase === 'result' || phase === 'select') tickUiAnims(dt);
     render();
     requestAnimationFrame(frame);
   }

@@ -24,7 +24,7 @@ html, body { margin: 0; height: 100%; background: radial-gradient(circle at 50% 
 #clock.hurry { color: #ff5a3c; }
 
 #wrap { position: relative; aspect-ratio: 720 / 528; }
-canvas { width: 100%; height: 100%; display: block; border-radius: 10px; box-shadow: 0 14px 50px #000a; }
+#c { width: 100%; height: 100%; display: block; border-radius: 10px; box-shadow: 0 14px 50px #000a; }
 
 .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #0a0f14d9;
   border-radius: 10px; backdrop-filter: blur(3px); }
@@ -56,7 +56,36 @@ button.primary:hover { filter: brightness(1.08); }
 .legend span { display: flex; align-items: center; gap: 5px; }
 .legend i { font-style: normal; font-weight: 800; font-size: 10px; color: #fff; border-radius: 4px; padding: 2px 4px; }
 
+canvas.face { width: 33px; height: 42px; image-rendering: pixelated; flex: none; }
+.card canvas.face { width: 22px; height: 28px; }
+#resFace { width: 110px; height: 140px; image-rendering: pixelated; display: block; margin: 0 auto 8px; filter: drop-shadow(0 4px 0 var(--c)); }
+.slot select.who { width: 130px; }
 #resScores { display: grid; gap: 6px; margin: 6px 0; }
 .score { display: flex; justify-content: space-between; gap: 20px; padding: 6px 10px; border-radius: 8px; background: #0f171f; border-left: 4px solid var(--c); }
 .score b { color: var(--c); }
 .score .pips { color: var(--acc); letter-spacing: 3px; }
+
+/* ---------------------------------------------------------------- character select */
+.panel.wide { width: min(760px, 96%); padding: 18px 20px; }
+#selSlots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 18px; }
+.pcard { background: #0f171f; border: 2px solid var(--c); border-radius: 10px; padding: 8px 6px; display: flex; flex-direction: column;
+  align-items: center; gap: 3px; min-height: 118px; }
+.pcard.off { opacity: .3; border-style: dashed; }
+.pcard canvas, .pcard .q { width: 55px; height: 70px; image-rendering: pixelated; }
+.pcard .who { font-weight: 800; color: var(--c); font-size: 15px; }
+.pcard .st { font-size: 12px; color: var(--mute); }
+.pcard.ready .st { color: #8be05a; font-weight: 700; }
+.q { display: flex; align-items: center; justify-content: center; font: 900 34px system-ui, sans-serif; color: var(--acc); }
+#selGrid { display: grid; gap: 7px; }
+.tile { position: relative; background: #1b2733; border: 2px solid #2b3b4a; border-radius: 8px; padding: 5px 2px 3px;
+  display: flex; flex-direction: column; align-items: center; cursor: pointer; transition: transform .08s; min-width: 0; }
+.tile canvas, .tile .q { width: 44px; height: 56px; image-rendering: pixelated; }
+.tile .q { font-size: 30px; }
+.tile .nm { font-size: 10px; color: var(--mute); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile.hover { border-color: var(--c); box-shadow: 0 0 0 2px var(--c); background: #22313f; transform: translateY(-2px); }
+.tile.taken { border-color: var(--t); background: #141d26; }
+.tile.taken canvas { opacity: .55; }
+.tile.taken .nm { color: var(--t); }
+.tile .tags { position: absolute; top: -10px; left: 0; right: 0; display: flex; justify-content: center; gap: 2px; pointer-events: none; }
+.tile .tag { font: 800 10px system-ui, sans-serif; color: #0b1117; background: var(--c); border-radius: 4px; padding: 1px 4px; }
+#selBack { margin-top: 2px; }

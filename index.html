@@ -18,7 +18,7 @@
     <div id="menu" class="overlay">
       <div class="panel">
         <h1>BLAST<span>GRID</span></h1>
-        <p class="tag">Last bot standing wins the round.</p>
+        <p class="tag">Last one standing wins the round.</p>
         <div id="slots"></div>
         <div class="row">
           <label>Rounds to win
@@ -29,7 +29,7 @@
           </label>
         </div>
         <p id="menuMsg" class="msg"></p>
-        <button id="start" class="primary">Start match</button>
+        <button id="start" class="primary">Choose fighters</button>
         <div class="help">
           <div><b>Player 1</b> WASD move · Space bomb</div>
           <div><b>Player 2</b> Arrows move · Enter bomb</div>
@@ -46,8 +46,19 @@
       </div>
     </div>
 
+    <div id="select" class="overlay hidden">
+      <div class="panel wide">
+        <h2>Choose your fighter</h2>
+        <div id="selSlots"></div>
+        <div id="selGrid"></div>
+        <p id="selHint" class="msg"></p>
+        <button id="selBack">Back</button>
+      </div>
+    </div>
+
     <div id="result" class="overlay hidden">
       <div class="panel">
+        <canvas id="resFace" width="16" height="16"></canvas>
         <h2 id="resTitle"></h2>
         <div id="resScores"></div>
         <p id="resHint" class="msg"></p>
@@ -66,6 +77,8 @@
     </div>
   </div>
 </div>
+<script src="colleagues/colleagues.js" charset="utf-8"></script>
+<script src="avatars.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
